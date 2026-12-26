@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.local
+*.log
+
+# Exclude raw print/source assets outside public/assets so GitHub & Render stay fast
+/*.png
+/*.pdf
+/*.docx
+/*.zip
+/*.html
+!index.html
+ภาพกระบวนการผลิต/
