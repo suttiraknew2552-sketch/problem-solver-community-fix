@@ -25,14 +25,16 @@ export const ALL_RESOURCES: ResourceKey[] = [
   ...ADVANCED_RESOURCES,
 ];
 
+export const MAX_HAND_SIZE = 10;
+
 export const INITIAL_SUPPLY: Record<ResourceKey, number> = {
-  water: 14,
-  electric: 14,
-  human: 14,
-  material: 14,
-  oil: 18,
-  tech: 18,
-  money: 18,
+  water: 20,
+  electric: 20,
+  human: 20,
+  material: 20,
+  oil: 10,
+  tech: 10,
+  money: 10,
 };
 
 export const RESOURCE_META: Record<

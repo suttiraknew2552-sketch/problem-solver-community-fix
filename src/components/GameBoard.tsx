@@ -22,15 +22,18 @@ import {
   ALL_RESOURCES,
   BASIC_RESOURCES,
   getCard,
+  MAX_HAND_SIZE,
   RESOURCE_META,
 } from '../engine/cards';
 import {
   canFarmResource,
   canSolveCard,
+  canSwapProblemCard,
   canTapGreenCard,
   canToggleIgnoreDebuff,
   getCentralExchangeBasicCost,
   getEffectiveSolveCost,
+  getHandCount,
   getSolveApCost,
   getTapApCost,
   hasActiveDebuff,
@@ -52,6 +55,7 @@ import {
   EconLv1Modal,
   ExchangeModal,
   HealthRefundModal,
+  SwapProblemModal,
   TapChoiceModal,
 } from './ActionModals';
 
@@ -65,6 +69,11 @@ interface GameBoardProps {
   onToggleMute: () => void;
   onFarm: (res: BasicResourceKey) => void;
   onSolve: (cardId: number, refund?: 'water' | 'human') => void;
+  onSwapProblem: (
+    redCardId: number,
+    marketStar: StarLevel,
+    marketCardId: number
+  ) => void;
   onTapGreen: (cardId: number, options?: TapCardOptions) => void;
   onCentralExchange: (
     payBasic: Partial<Record<BasicResourceKey, number>>,
@@ -97,6 +106,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onToggleMute,
   onFarm,
   onSolve,
+  onSwapProblem,
   onTapGreen,
   onCentralExchange,
   onUpgradeSkill,
@@ -123,6 +133,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   const [showEconLv1, setShowEconLv1] = useState(false);
   const [tapChoiceCardId, setTapChoiceCardId] = useState<number | null>(null);
   const [healthRefundCardId, setHealthRefundCardId] = useState<number | null>(null);
+  const [swapRedCardId, setSwapRedCardId] = useState<number | null>(null);
 
   // Follow active player automatically on turn change
   useEffect(() => {
@@ -166,9 +177,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
   };
 
-  const activeDebuffIds = activePlayer.redCards.filter((id) =>
-    hasActiveDebuff(activePlayer, id)
+  const activeDebuffIds = viewedPlayer.redCards.filter((id) =>
+    hasActiveDebuff(viewedPlayer, id)
   );
+  const ownPlayer =
+    state.mode === 'online' && myPlayerId
+      ? state.players.find((p) => p.id === myPlayerId) ?? activePlayer
+      : activePlayer;
+  const ownHandCount = getHandCount(ownPlayer);
 
   return (
     <div className="min-h-screen tabletop-bg pb-16">
@@ -352,27 +368,29 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                   </div>
                 </div>
 
-                {/* Compact Resource Bar */}
-                <div className="flex flex-wrap gap-1">
-                  {ALL_RESOURCES.map((r) => {
-                    const qty = p.res[r];
-                    const meta = RESOURCE_META[r];
-                    return (
-                      <span
-                        key={r}
-                        title={`${meta.thName}: ${qty}`}
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
-                          qty > 0
-                            ? `${meta.bgClass} ${meta.textClass} ${meta.borderClass}`
-                            : 'bg-slate-50 text-slate-300 border-slate-100'
-                        }`}
-                      >
-                        {meta.icon}
-                        {qty}
-                      </span>
-                    );
-                  })}
-                </div>
+                {/* Compact Resource Bar (Point #5: Only show on OTHER players; own player's hand is moved below Farm bar) */}
+                {p.id !== ownPlayer.id && (
+                  <div className="flex flex-wrap gap-1">
+                    {ALL_RESOURCES.map((r) => {
+                      const qty = p.res[r];
+                      const meta = RESOURCE_META[r];
+                      return (
+                        <span
+                          key={r}
+                          title={`${meta.thName}: ${qty}`}
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                            qty > 0
+                              ? `${meta.bgClass} ${meta.textClass} ${meta.borderClass}`
+                              : 'bg-slate-50 text-slate-300 border-slate-100'
+                          }`}
+                        >
+                          {meta.icon}
+                          {qty}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {/* Online Host Control: Convert disconnected player to AI Bot */}
                 {state.mode === 'online' &&
@@ -396,12 +414,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           })}
         </div>
 
-        {/* CENTRAL SUPPLY & QUICK ACTIONS BAR (Farm 1 AP + Central Exchange + Free Skills) */}
+        {/* CENTRAL SUPPLY & FARM BAR (Basic 20 each, Advanced 10 each) */}
         <section className="bg-white rounded-3xl border border-slate-200 shadow-sm p-3.5 sm:p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="font-display font-bold text-sm text-slate-900">
-                📦 คลังทรัพยากรกองกลาง (Finite Supply 110 ชิ้น)
+                📦 คลังทรัพยากรกองกลาง (ทั่วไป 20/ชนิด • ขั้นสูง 10/ชนิด)
               </span>
               {activePlayer.skills.community >= 2 &&
                 state.turn.farmCount === 0 && (
@@ -409,53 +427,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     🌾 เกษตร Lv.2: ฟาร์มแรกได้ x2!
                   </span>
                 )}
-            </div>
-
-            {/* Exchange & Free Skills Buttons */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={
-                  !canAct ||
-                  state.turn.endPhaseStep !== null ||
-                  state.turn.ap < 1
-                }
-                onClick={() => setExchangeModal('central')}
-                className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 disabled:opacity-45 border border-amber-300 text-amber-900 font-display font-bold text-xs flex items-center gap-1.5 transition"
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5" />
-                แลกกองกลาง ({getCentralExchangeBasicCost(activePlayer)}→1, 1 AP)
-              </button>
-
-              {activePlayer.skills.economy >= 1 && (
-                <button
-                  type="button"
-                  disabled={
-                    !canAct ||
-                    state.turn.usedEconLv1 ||
-                    state.turn.endPhaseStep !== null
-                  }
-                  onClick={() => setShowEconLv1(true)}
-                  className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 border border-emerald-300 text-emerald-900 font-bold text-xs transition"
-                >
-                  💱 การค้า Lv.1 {state.turn.usedEconLv1 ? '(ใช้แล้ว)' : '(0 AP)'}
-                </button>
-              )}
-
-              {activePlayer.skills.economy >= 2 && (
-                <button
-                  type="button"
-                  disabled={
-                    !canAct ||
-                    state.turn.usedEconLv2 ||
-                    state.turn.endPhaseStep !== null
-                  }
-                  onClick={() => setExchangeModal('econLv2')}
-                  className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 border border-emerald-300 text-emerald-900 font-bold text-xs transition"
-                >
-                  🏦 การค้า Lv.2 {state.turn.usedEconLv2 ? '(ใช้แล้ว)' : '(0 AP)'}
-                </button>
-              )}
             </div>
           </div>
 
@@ -494,7 +465,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                           : 'bg-white/80 text-slate-800'
                       }`}
                     >
-                      {supplyQty}/14
+                      {supplyQty}/20
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between">
@@ -527,7 +498,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                           : 'bg-white/80 text-slate-800'
                       }`}
                     >
-                      {supplyQty}/18
+                      {supplyQty}/10
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between">
@@ -544,8 +515,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           </div>
         </section>
 
-        {/* WORKSPACE NAVIGATION TABS */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* WORKSPACE NAVIGATION TABS + OWN PLAYER RESOURCE HAND + EXCHANGE (QoL Patch v1.1) */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
             <button
               type="button"
@@ -584,7 +555,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               className={`px-4 py-2 rounded-xl font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 transition ${
                 activeTab === 'skills'
                   ? 'bg-emerald-600 text-white shadow'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  : activePlayer.skillPt > 0
+                    ? 'bg-emerald-500 hover:bg-emerald-600 text-white ring-2 ring-emerald-300 shadow-md animate-pulse'
+                    : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               <Trees className="w-4 h-4" />
@@ -604,16 +577,85 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             </button>
           </div>
 
-          {/* Active Debuffs Summary Pill */}
-          {activeDebuffIds.length > 0 && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                ดีบัฟแสดงผลอยู่ {activeDebuffIds.length} ใบ (
-                {activeDebuffIds.map((id) => `#${id}`).join(', ')})
-              </span>
+          {/* Own Player's Resource Hand + Exchange Button to the right (Comments 1 & 2) */}
+          <div className="flex flex-wrap items-center gap-2 bg-white px-3 py-2 rounded-2xl border border-slate-200 shadow-sm">
+            <span
+              className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                ownHandCount >= MAX_HAND_SIZE
+                  ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                  : 'bg-slate-100 text-slate-700'
+              }`}
+              title={`ถือทรัพยากรในมือได้สูงสุด ${MAX_HAND_SIZE} ชิ้น`}
+            >
+              มือ {ownHandCount}/{MAX_HAND_SIZE}
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              {ALL_RESOURCES.map((r) => {
+                const qty = ownPlayer.res[r];
+                const meta = RESOURCE_META[r];
+                return (
+                  <span
+                    key={r}
+                    title={`${meta.thName}: ${qty}`}
+                    className={`px-2 py-0.5 rounded-lg text-xs font-bold border ${
+                      qty > 0
+                        ? `${meta.bgClass} ${meta.textClass} ${meta.borderClass}`
+                        : 'bg-slate-50 text-slate-300 border-slate-100'
+                    }`}
+                  >
+                    {meta.icon}
+                    {qty}
+                  </span>
+                );
+              })}
             </div>
-          )}
+
+            <div className="h-5 w-px bg-slate-200 hidden sm:block" />
+
+            <button
+              type="button"
+              disabled={
+                !canAct ||
+                state.turn.endPhaseStep !== null ||
+                state.turn.ap < 1
+              }
+              onClick={() => setExchangeModal('central')}
+              className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 disabled:opacity-45 border border-amber-300 text-amber-900 font-display font-bold text-xs flex items-center gap-1.5 transition"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              แลกกองกลาง ({getCentralExchangeBasicCost(activePlayer)}→1, 1 AP)
+            </button>
+
+            {activePlayer.skills.economy >= 1 && (
+              <button
+                type="button"
+                disabled={
+                  !canAct ||
+                  state.turn.usedEconLv1 ||
+                  state.turn.endPhaseStep !== null
+                }
+                onClick={() => setShowEconLv1(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 border border-emerald-300 text-emerald-900 font-bold text-xs transition"
+              >
+                💱 Lv.1 {state.turn.usedEconLv1 ? '(ใช้แล้ว)' : '(0 AP)'}
+              </button>
+            )}
+
+            {activePlayer.skills.economy >= 2 && (
+              <button
+                type="button"
+                disabled={
+                  !canAct ||
+                  state.turn.usedEconLv2 ||
+                  state.turn.endPhaseStep !== null
+                }
+                onClick={() => setExchangeModal('econLv2')}
+                className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 border border-emerald-300 text-emerald-900 font-bold text-xs transition"
+              >
+                🏦 Lv.2 {state.turn.usedEconLv2 ? '(ใช้แล้ว)' : '(0 AP)'}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* ==================== TAB: PLAYER CITY BOARD ==================== */}
@@ -634,23 +676,45 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
             {/* RED PROBLEM ZONE */}
             <section className="rounded-3xl bg-gradient-to-br from-rose-50/90 via-white to-rose-50/40 border-2 border-rose-200/90 p-4 sm:p-5 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="font-display text-lg font-bold text-rose-800 flex items-center gap-2">
                     🚨 โซนปัญหาในเมือง (Red Problem Zone • {viewedPlayer.redCards.length}/3)
                   </h2>
                   <p className="text-xs text-rose-700/80">
-                    จ่ายทรัพยากรตามต้นทุนสุทธิเพื่อพลิกการ์ดเป็นโครงสร้างพื้นฐานสีเขียว (ใช้งานต่อได้ทันที!)
+                    จ่ายทรัพยากรตามต้นทุนสุทธิเพื่อพลิกการ์ดเป็นโครงสร้างพื้นฐานสีเขียว หรือใช้ 3 AP สับเปลี่ยนกับตลาดกลางหากติดขัด
                   </p>
                 </div>
 
-                {viewedPlayer.skills.health >= 2 && (
-                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-sky-100 border border-sky-300 text-sky-900 text-xs font-bold">
-                    <Shield className="w-3.5 h-3.5" />
-                    เพิกเฉยดีบัฟได้ {viewedPlayer.ignoredDebuffs.length}/
-                    {viewedPlayer.skills.health >= 3 ? 2 : 1} ใบ
-                  </span>
-                )}
+                {/* Top-Right of Red Problem Zone: Active Debuffs with Exact Effects (Comment #4) + Health Ignore count */}
+                <div className="flex flex-col items-end gap-1.5 max-w-md">
+                  {activeDebuffIds.length > 0 && (
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      {activeDebuffIds.map((id) => {
+                        const c = getCard(id);
+                        return (
+                          <span
+                            key={id}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-100/95 border border-rose-300 text-rose-900 text-[11px] font-bold shadow-sm"
+                          >
+                            <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" />
+                            <span>
+                              #{id}: {c.debuffDesc}
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {viewedPlayer.skills.health >= 2 && (
+                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-sky-100 border border-sky-300 text-sky-900 text-xs font-bold">
+                      <Shield className="w-3.5 h-3.5" />
+                      เพิกเฉยดีบัฟได้ {viewedPlayer.ignoredDebuffs.length}/
+                      {viewedPlayer.skills.health >= 3 ? 2 : 1} ใบ
+                    </span>
+                  )}
+                </div>
               </div>
 
               {viewedPlayer.redCards.length === 0 ? (
@@ -665,6 +729,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                     const solveCheck =
                       canAct && isViewingActive
                         ? canSolveCard(state, state.currentPlayerIdx, cid)
+                        : { allowed: false, reason: 'ไม่ใช่เทิร์นของคุณ' };
+                    const swapCheck =
+                      canAct && isViewingActive
+                        ? canSwapProblemCard(state, state.currentPlayerIdx, cid)
                         : { allowed: false, reason: 'ไม่ใช่เทิร์นของคุณ' };
                     const ignoreCheck =
                       canAct && isViewingActive
@@ -684,6 +752,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                         onSolve={
                           isViewingActive
                             ? () => handleSolveClick(cid)
+                            : undefined
+                        }
+                        canSwap={swapCheck.allowed && flippingCardId === null}
+                        swapDisabledReason={swapCheck.reason}
+                        onSwap={
+                          isViewingActive
+                            ? () => setSwapRedCardId(cid)
                             : undefined
                         }
                         isIgnoredDebuff={viewedPlayer.ignoredDebuffs.includes(cid)}
@@ -901,6 +976,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             onSolve(cid, refund);
           }}
           onClose={() => setHealthRefundCardId(null)}
+        />
+      )}
+
+      {swapRedCardId !== null && (
+        <SwapProblemModal
+          redCardId={swapRedCardId}
+          state={state}
+          onConfirm={(marketStar, marketCardId) => {
+            onSwapProblem(swapRedCardId, marketStar, marketCardId);
+            setSwapRedCardId(null);
+          }}
+          onClose={() => setSwapRedCardId(null)}
         />
       )}
 

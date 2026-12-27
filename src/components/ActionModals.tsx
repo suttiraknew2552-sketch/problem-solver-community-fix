@@ -18,6 +18,7 @@ import {
   AdvancedResourceKey,
   BasicResourceKey,
   GameState,
+  StarLevel,
   TapCardOptions,
 } from '../engine/types';
 
@@ -871,6 +872,90 @@ export const HealthRefundModal: React.FC<{
             <div className="text-2xl mb-1">👤</div>
             แรงงาน (คลัง {state.supply.human})
           </button>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+// ==================== 6. ANTI-SOFT-LOCK SWAP PROBLEM MODAL (3 AP) ====================
+export const SwapProblemModal: React.FC<{
+  redCardId: number;
+  state: GameState;
+  onConfirm: (marketStar: StarLevel, marketCardId: number) => void;
+  onClose: () => void;
+}> = ({ redCardId, state, onConfirm, onClose }) => {
+  const oldCard = getCard(redCardId);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94 }}
+        animate={{ opacity: 1, scale: 1 }}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl max-h-[88vh] overflow-y-auto bg-white rounded-3xl shadow-2xl border-2 border-amber-300 p-5 space-y-4"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              🔀 สับเปลี่ยนการ์ดปัญหากับตลาดกลาง (3 AP)
+            </h3>
+            <p className="text-xs text-slate-600 mt-0.5">
+              นำการ์ด{' '}
+              <strong className="text-rose-700">
+                #{oldCard.id} {oldCard.frontName}
+              </strong>{' '}
+              ไปแลกกับการ์ดปัญหาใบใดก็ได้ในตลาดกลางด้านล่าง:
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          {([1, 2, 3] as StarLevel[]).map((star) => {
+            const list = state.market[star];
+            if (list.length === 0) return null;
+            return (
+              <div key={star} className="space-y-1.5">
+                <div className="text-xs font-bold text-slate-700">
+                  {'★'.repeat(star)} ตลาดระดับ {star} ดาว
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {list.map((cid) => {
+                    const c = getCard(cid);
+                    return (
+                      <button
+                        key={cid}
+                        type="button"
+                        onClick={() => onConfirm(star, cid)}
+                        className="text-left p-3 rounded-2xl border-2 border-slate-200 hover:border-amber-400 hover:bg-amber-50/50 transition space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display font-bold text-xs text-slate-900">
+                            #{c.id} {c.frontName}
+                          </span>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 shrink-0">
+                            {c.vp} VP
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-rose-700">
+                          ดีบัฟ: {c.debuffDesc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </motion.div>
     </div>

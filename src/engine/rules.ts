@@ -5,6 +5,7 @@ import {
   CARDS_DATA,
   getCard,
   INITIAL_SUPPLY,
+  MAX_HAND_SIZE,
   RESOURCE_META,
   SKILL_UPGRADE_COSTS,
 } from './cards';
@@ -125,6 +126,17 @@ export function createGameState(
     rng
   );
 
+  // Patch v1.1 (Anti-Soft-Lock): Deal 3 one-star Problem Cards clockwise first (0 -> N-1 x 3 rounds)
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < players.length; i++) {
+      const dealt = deck1.shift();
+      if (dealt !== undefined) {
+        players[i].redCards.push(dealt);
+      }
+    }
+  }
+
+  // Open remaining cards into central market (up to 4/3/2)
   const market1 = deck1.splice(0, 4);
   const market2 = deck2.splice(0, 3);
   const market3 = deck3.splice(0, 2);
@@ -149,7 +161,8 @@ export function createGameState(
     turn: createInitialTurnState(),
     logs: [
       `เริ่มเกมใหม่ (${players.length} ผู้เล่น) • เป้าหมาย ${getTargetVp(players.length)} PT`,
-      `Setup ขั้นที่ 1: ผู้เล่นแต่ละคนเลือกทรัพยากรทั่วไปฟรี 2 ชิ้น (ไม่ซ้ำชนิด)`,
+      `แจกการ์ดปัญหา ★ (1 ดาว) วนตามเข็มนาฬิกาคนละ 3 ใบเรียบร้อยแล้ว!`,
+      `Setup: ดูการ์ดปัญหาของคุณ แล้วเลือกทรัพยากรทั่วไปตั้งต้นฟรี 2 ชิ้น (ไม่ซ้ำชนิด)`,
     ],
     solvedHistory: [],
   };
@@ -559,6 +572,10 @@ export function getEconLv2BasicCost(player: PlayerState): number {
   return hasActiveDebuff(player, 29) && player.skills.economy < 3 ? 4 : 3;
 }
 
+export function getHandCount(player: PlayerState): number {
+  return ALL_RESOURCES.reduce((sum, r) => sum + (player.res[r] ?? 0), 0);
+}
+
 function grantResource(
   state: GameState,
   playerIdx: number,
@@ -587,7 +604,9 @@ function grantResource(
     }
   }
 
-  const actual = Math.min(amount, state.supply[res]);
+  // Patch v1.1: Maximum Hand Size = 10 tokens
+  const handSpace = Math.max(0, MAX_HAND_SIZE - getHandCount(player));
+  const actual = Math.min(amount, state.supply[res], handSpace);
   if (actual > 0) {
     state.supply[res] -= actual;
     player.res[res] += actual;
@@ -670,13 +689,15 @@ export function setupPickResource(
     if (next.currentPlayerIdx + 1 < next.players.length) {
       next.currentPlayerIdx += 1;
     } else {
-      next.setupStage = 'snake_draft';
-      next.draftStep = 0;
-      next.currentPlayerIdx = next.draftOrder[0];
+      // Patch v1.1: Cards were already dealt clockwise; start Turn 1 immediately after resource selection!
+      next.status = 'playing';
+      next.currentPlayerIdx = 0;
+      next.turnNumber = 1;
       addLog(
         next,
-        `Setup ขั้นที่ 2 (Snake Draft): วนเลือกการ์ดปัญหา 1 ดาวคนละ 3 ใบ`
+        `🎬 จบขั้นตอน Setup! เริ่มเทิร์นที่ 1 ของ ${next.players[0].name}`
       );
+      runStartPhaseMut(next);
     }
   }
 
@@ -821,6 +842,13 @@ export function canFarmResource(
   }
 
   const player = state.players[playerIdx];
+
+  if (getHandCount(player) >= MAX_HAND_SIZE) {
+    return {
+      allowed: false,
+      reason: `ทรัพยากรในมือเต็ม ${MAX_HAND_SIZE}/${MAX_HAND_SIZE} ชิ้นแล้ว (ต้องใช้หรือแลกก่อน)`,
+    };
+  }
 
   if (res === 'water' && hasActiveDebuff(player, 1)) {
     return { allowed: false, reason: 'ติดดีบัฟ ID 1: ห้ามฟาร์ม 💧' };
@@ -1379,6 +1407,80 @@ export function solveProblemCard(
   );
 
   checkFinalRoundTrigger(next, idx);
+  return next;
+}
+
+// =====================================================================
+// PATCH v1.1 ANTI-SOFT-LOCK: SWAP RED PROBLEM CARD WITH MARKET (3 AP)
+// =====================================================================
+
+export function canSwapProblemCard(
+  state: GameState,
+  playerIdx: number,
+  redCardId: number
+): ActionCheckResult {
+  if (state.status !== 'playing' || state.turn.endPhaseStep !== null) {
+    return { allowed: false, reason: 'ไม่อยู่ในช่วง Action Phase' };
+  }
+  if (playerIdx !== state.currentPlayerIdx) {
+    return { allowed: false, reason: 'ไม่ใช่เทิร์นของคุณ' };
+  }
+  if (state.turn.ap < 3) {
+    return { allowed: false, reason: 'AP ไม่พอ (การสับเปลี่ยนปัญหาต้องใช้ 3 AP)' };
+  }
+  const player = state.players[playerIdx];
+  if (!player.redCards.includes(redCardId)) {
+    return { allowed: false, reason: 'ไม่มีการ์ดปัญหาใบนี้ในเมืองของคุณ' };
+  }
+  if (totalMarketCards(state) === 0) {
+    return { allowed: false, reason: 'ไม่มีการ์ดเหลือในตลาดกลางให้สับเปลี่ยน' };
+  }
+  return { allowed: true };
+}
+
+export function swapProblemCard(
+  state: GameState,
+  redCardId: number,
+  marketStar: StarLevel,
+  marketCardId: number
+): GameState {
+  const idx = state.currentPlayerIdx;
+  const check = canSwapProblemCard(state, idx, redCardId);
+  if (!check.allowed) throw new Error(check.reason ?? 'Cannot swap problem card');
+
+  const next = cloneState(state);
+  const player = next.players[idx];
+  const mIdx = next.market[marketStar].indexOf(marketCardId);
+  if (mIdx === -1) {
+    throw new Error(`การ์ด #${marketCardId} ไม่ได้อยู่ในตลาดกลางระดับ ${marketStar} ดาว`);
+  }
+
+  const oldCard = getCard(redCardId);
+  const newCard = getCard(marketCardId);
+
+  next.turn.ap -= 3;
+
+  // Replace red card in player's city
+  const rIdx = player.redCards.indexOf(redCardId);
+  player.redCards[rIdx] = marketCardId;
+  player.ignoredDebuffs = player.ignoredDebuffs.filter((id) => id !== redCardId);
+  player.activeShielded = player.activeShielded.filter((id) => id !== redCardId);
+  player.nextTurnShielded = player.nextTurnShielded.filter((id) => id !== redCardId);
+
+  // Put old card back to market/deck cleanly
+  if (oldCard.star === marketStar) {
+    next.market[marketStar][mIdx] = redCardId;
+  } else {
+    next.market[marketStar].splice(mIdx, 1);
+    refillMarketSlot(next, marketStar);
+    next.decks[oldCard.star].push(redCardId);
+  }
+
+  addLog(
+    next,
+    `🔀 ${player.name} สับเปลี่ยนปัญหา #${redCardId} "${oldCard.frontName}" ↔ #${marketCardId} "${newCard.frontName}" (-3 AP)`
+  );
+
   return next;
 }
 

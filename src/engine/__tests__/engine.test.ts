@@ -4,6 +4,7 @@ import { runBotStep } from '../bot';
 import {
   beginEndPhase,
   canFarmResource,
+  canSwapProblemCard,
   canTapGreenCard,
   canUpgradeSkill,
   canUseEconLv1,
@@ -13,14 +14,15 @@ import {
   findOptimalPayment,
   getCentralExchangeBasicCost,
   getEffectiveSolveCost,
+  getHandCount,
   getSolveApCost,
   getTapApCost,
   pickRefillCard,
-  setupDraftCard,
   setupPickResource,
   solveProblemCard,
   startTurn,
   submitEndPhaseDiscard,
+  swapProblemCard,
   tapGreenCard,
   toggleIgnoreDebuff,
   tuckResource,
@@ -49,31 +51,27 @@ function fastForwardSetup(playerCount: number, isBotAll = false): GameState {
     { rng: makeDeterministicRng(123) }
   );
 
-  // Stage 1: Pick 2 distinct basic resources per player
+  // Patch v1.1: Cards are dealt clockwise first; players then pick 2 distinct basic resources
   const picks: BasicResourceKey[] = ['water', 'electric'];
   for (let p = 0; p < playerCount; p++) {
     state = setupPickResource(state, picks[0]);
     state = setupPickResource(state, picks[1]);
   }
-
-  // Stage 2: Snake draft 3 rounds
-  while (state.status === 'setup') {
-    const firstCard = state.market[1][0];
-    state = setupDraftCard(state, firstCard);
-  }
   return state;
 }
 
 describe('Problem Solver: Community Fix! — Engine QA Suite (Bible Section 8)', () => {
-  it('Card registry contains all 32 cards with proper asset paths & supply totals 110', () => {
+  it('Card registry contains all 32 cards with proper asset paths & Patch v1.1 supply (20 basic x4 + 10 adv x3 = 110)', () => {
     expect(CARDS_DATA).toHaveLength(32);
+    expect(INITIAL_SUPPLY.water).toBe(20);
+    expect(INITIAL_SUPPLY.oil).toBe(10);
     const totalSupply = Object.values(INITIAL_SUPPLY).reduce((s, n) => s + n, 0);
     expect(totalSupply).toBe(110);
     expect(CARDS_DATA[0].frontImage).toBe('/assets/cards/card_01_front.png');
     expect(CARDS_DATA[31].backImage).toBe('/assets/cards/card_32_back.png');
   });
 
-  it('QA 1: Setup & Snake Draft (4 players: 2 distinct basics each, 0-1-2-3-3-2-1-0-0-1-2-3, 12 drafted, 2 left in 1★ market)', () => {
+  it('QA 1 (Patch v1.1): Clockwise 3-card deal first -> then each player picks 2 distinct basic resources', () => {
     let state = createGameState(
       [
         { name: 'P1', isBot: false },
@@ -85,8 +83,10 @@ describe('Problem Solver: Community Fix! — Engine QA Suite (Bible Section 8)',
     );
 
     expect(state.targetVp).toBe(12);
-    expect(state.draftOrder).toEqual([0, 1, 2, 3, 3, 2, 1, 0, 0, 1, 2, 3]);
-    expect(state.market[1]).toHaveLength(4);
+    // All 4 players immediately receive 3 one-star cards clockwise (12 total), leaving 2 in 1★ market & 0 in deck
+    expect(state.players.every((p) => p.redCards.length === 3)).toBe(true);
+    expect(state.decks[1]).toHaveLength(0);
+    expect(state.market[1]).toHaveLength(2);
     expect(state.market[2]).toHaveLength(3);
     expect(state.market[3]).toHaveLength(2);
 
@@ -95,26 +95,36 @@ describe('Problem Solver: Community Fix! — Engine QA Suite (Bible Section 8)',
     expect(() => setupPickResource(state, 'water')).toThrow();
     state = setupPickResource(state, 'human');
 
-    // Remaining 3 players pick 2 distinct basics
+    // Remaining 3 players pick 2 distinct basics -> transitions straight to playing!
     for (let i = 1; i < 4; i++) {
       expect(state.currentPlayerIdx).toBe(i);
       state = setupPickResource(state, 'electric');
       state = setupPickResource(state, 'material');
     }
 
-    expect(state.setupStage).toBe('snake_draft');
-
-    const observedOrder: number[] = [];
-    while (state.status === 'setup') {
-      observedOrder.push(state.currentPlayerIdx);
-      state = setupDraftCard(state, state.market[1][0]);
-    }
-
-    expect(observedOrder).toEqual([0, 1, 2, 3, 3, 2, 1, 0, 0, 1, 2, 3]);
     expect(state.status).toBe('playing');
-    expect(state.players.every((p) => p.redCards.length === 3)).toBe(true);
-    expect(state.decks[1]).toHaveLength(0);
-    expect(state.market[1]).toHaveLength(2);
+    expect(state.turnNumber).toBe(1);
+    expect(state.currentPlayerIdx).toBe(0);
+  });
+
+  it('Patch v1.1: Max Hand Size (10 tokens) & Anti-Soft-Lock 3 AP Problem Card Swap', () => {
+    let state = fastForwardSetup(2);
+    const p0 = state.players[0];
+    p0.res = { water: 5, electric: 5, human: 0, material: 0, oil: 0, tech: 0, money: 0 };
+    expect(getHandCount(p0)).toBe(10);
+
+    // Hand full (10/10) -> cannot farm
+    expect(canFarmResource(state, 0, 'human').allowed).toBe(false);
+
+    // Swap red card with central market for 3 AP
+    const oldRed = p0.redCards[0];
+    const marketCard = state.market[1][0];
+    expect(canSwapProblemCard(state, 0, oldRed).allowed).toBe(true);
+    state = swapProblemCard(state, oldRed, 1, marketCard);
+    expect(state.turn.ap).toBe(0);
+    expect(state.players[0].redCards).toContain(marketCard);
+    expect(state.players[0].redCards).not.toContain(oldRed);
+    expect(state.market[1]).toContain(oldRed);
   });
 
   it('QA 2: Finite Supply Limit (supply=0 blocks farming/gaining; solving returns resources immediately to supply)', () => {

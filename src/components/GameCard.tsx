@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  ArrowLeftRight,
   CheckCircle2,
   Eye,
   Minus,
@@ -33,6 +34,9 @@ export interface GameCardProps {
   canSolve?: boolean;
   solveDisabledReason?: string;
   onSolve?: () => void;
+  canSwap?: boolean;
+  swapDisabledReason?: string;
+  onSwap?: () => void;
   isIgnoredDebuff?: boolean;
   isShieldedDebuff?: boolean;
   canToggleIgnore?: boolean;
@@ -130,6 +134,9 @@ export const GameCard: React.FC<GameCardProps> = ({
   canSolve,
   solveDisabledReason,
   onSolve,
+  canSwap,
+  swapDisabledReason,
+  onSwap,
   isIgnoredDebuff,
   isShieldedDebuff,
   canToggleIgnore,
@@ -363,7 +370,7 @@ export const GameCard: React.FC<GameCardProps> = ({
               )}
             </div>
 
-            {/* Solve + Health Ignore buttons */}
+            {/* Solve + Swap (3 AP) + Health Ignore buttons */}
             <div className="flex items-center gap-1">
               {onSolve && (
                 <button
@@ -375,14 +382,35 @@ export const GameCard: React.FC<GameCardProps> = ({
                       ? `แก้ปัญหาใบนี้ (ใช้ ${solveApCost ?? 2} AP)`
                       : solveDisabledReason
                   }
-                  className={`flex-1 py-1.5 px-2 rounded-lg font-display font-bold text-xs transition flex items-center justify-center gap-1 ${
+                  className={`flex-1 py-1.5 px-2 rounded-lg font-display font-bold text-[11px] transition flex items-center justify-center gap-1 ${
                     canSolve
                       ? 'bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white shadow-sm'
                       : 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200'
                   }`}
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  แก้ปัญหา ({solveApCost ?? 2} AP)
+                  <Sparkles className="w-3 h-3 shrink-0" />
+                  แก้ ({solveApCost ?? 2} AP)
+                </button>
+              )}
+
+              {onSwap && (
+                <button
+                  type="button"
+                  disabled={!canSwap}
+                  onClick={onSwap}
+                  title={
+                    canSwap
+                      ? 'สับเปลี่ยนการ์ดปัญหานี้กับตลาดกลาง (ใช้ 3 AP)'
+                      : swapDisabledReason
+                  }
+                  className={`py-1.5 px-2 rounded-lg font-display font-bold text-[11px] border transition flex items-center justify-center gap-0.5 shrink-0 ${
+                    canSwap
+                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 shadow-sm active:scale-95'
+                      : 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed'
+                  }`}
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                  3 AP
                 </button>
               )}
 

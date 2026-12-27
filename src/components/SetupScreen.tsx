@@ -40,9 +40,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-xs font-bold">
-                  {state.setupStage === 'resources'
-                    ? 'Setup 1/2: หยิบทรัพยากรตั้งต้น'
-                    : 'Setup 2/2: Snake Draft การ์ดปัญหา 1★'}
+                  Setup: แจกการ์ด 1★ ครบแล้ว → เลือกทรัพยากรตั้งต้น 2 ชิ้น
                 </span>
                 <span className="text-xs text-slate-500 font-semibold">
                   เป้าหมาย {state.targetVp} PT
@@ -64,57 +62,82 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </button>
         </div>
 
-        {/* STAGE 1: PICK 2 DISTINCT BASIC RESOURCES */}
+        {/* STAGE 1 (Patch v1.1): VIEW DEALT 3 CARDS & PICK 2 DISTINCT BASIC RESOURCES */}
         {state.setupStage === 'resources' && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-white rounded-3xl shadow-md border border-slate-200 p-6 space-y-5"
+            className="space-y-5"
           >
-            <div className="text-center space-y-1">
-              <h3 className="font-display text-xl font-bold text-slate-900">
-                เลือกทรัพยากรทั่วไปฟรี 2 ชิ้น (ห้ามซ้ำชนิดกัน)
-              </h3>
-              <p className="text-sm text-slate-500">
-                {activePlayer.name} เลือกไปแล้ว{' '}
-                <strong>{activePlayer.setupResPicked} / 2</strong> ชิ้น
-              </p>
+            {/* Show Active Player's 3 Dealt Problem Cards First (Anti-Soft-Lock) */}
+            <div className="bg-gradient-to-br from-rose-50/90 via-white to-amber-50/40 rounded-3xl shadow-sm border-2 border-rose-200 p-5 space-y-3">
+              <div className="text-center space-y-1">
+                <h3 className="font-display text-lg font-bold text-rose-800">
+                  🃏 การ์ดปัญหา ★ (1 ดาว) ที่ {activePlayer.name} ได้รับ (แจกวนตามเข็มนาฬิกา)
+                </h3>
+                <p className="text-xs text-slate-600">
+                  เช็กดีบัฟและต้นทุนของการ์ดทั้ง 3 ใบก่อน แล้วค่อยเลือกทรัพยากรตั้งต้นด้านล่างเพื่อป้องกันการติด Soft Lock!
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-4">
+                {activePlayer.redCards.map((cid) => (
+                  <GameCard
+                    key={cid}
+                    cardId={cid}
+                    face="front"
+                    compact
+                    onInspect={onInspectCard}
+                  />
+                ))}
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-3xl mx-auto">
-              {BASIC_RESOURCES.map((res) => {
-                const meta = RESOURCE_META[res];
-                const alreadyPicked = activePlayer.setupResTypes.includes(res);
-                const disabled =
-                  !canAct || alreadyPicked || state.supply[res] <= 0;
+            <div className="bg-white rounded-3xl shadow-md border border-slate-200 p-6 space-y-5">
+              <div className="text-center space-y-1">
+                <h3 className="font-display text-xl font-bold text-slate-900">
+                  เลือกทรัพยากรทั่วไปฟรี 2 ชิ้น (ห้ามซ้ำชนิดกัน)
+                </h3>
+                <p className="text-sm text-slate-500">
+                  {activePlayer.name} เลือกไปแล้ว{' '}
+                  <strong>{activePlayer.setupResPicked} / 2</strong> ชิ้น
+                </p>
+              </div>
 
-                return (
-                  <button
-                    key={res}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => onPickResource(res)}
-                    className={`relative rounded-2xl p-5 border-2 text-center transition-all flex flex-col items-center gap-2 ${
-                      alreadyPicked
-                        ? 'border-emerald-500 bg-emerald-50'
-                        : disabled
-                          ? 'border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed'
-                          : 'border-slate-200 bg-white hover:border-sky-400 hover:shadow-lg hover:-translate-y-1'
-                    }`}
-                  >
-                    {alreadyPicked && (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600 absolute top-2.5 right-2.5" />
-                    )}
-                    <span className="text-4xl">{meta.icon}</span>
-                    <div className="font-display font-bold text-base text-slate-900">
-                      {meta.thName}
-                    </div>
-                    <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-bold">
-                      กองกลางเหลือ {state.supply[res]}
-                    </span>
-                  </button>
-                );
-              })}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-3xl mx-auto">
+                {BASIC_RESOURCES.map((res) => {
+                  const meta = RESOURCE_META[res];
+                  const alreadyPicked = activePlayer.setupResTypes.includes(res);
+                  const disabled =
+                    !canAct || alreadyPicked || state.supply[res] <= 0;
+
+                  return (
+                    <button
+                      key={res}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => onPickResource(res)}
+                      className={`relative rounded-2xl p-5 border-2 text-center transition-all flex flex-col items-center gap-2 ${
+                        alreadyPicked
+                          ? 'border-emerald-500 bg-emerald-50'
+                          : disabled
+                            ? 'border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed'
+                            : 'border-slate-200 bg-white hover:border-sky-400 hover:shadow-lg hover:-translate-y-1'
+                      }`}
+                    >
+                      {alreadyPicked && (
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 absolute top-2.5 right-2.5" />
+                      )}
+                      <span className="text-4xl">{meta.icon}</span>
+                      <div className="font-display font-bold text-base text-slate-900">
+                        {meta.thName}
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-bold">
+                        กองกลางเหลือ {state.supply[res]}/20
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </motion.div>
         )}

@@ -16,6 +16,7 @@ import {
   setupPickResource,
   solveProblemCard,
   submitEndPhaseDiscard,
+  swapProblemCard,
   tapGreenCard,
   toggleIgnoreDebuff,
   tuckResource,
@@ -73,7 +74,13 @@ export default function App() {
   const [muted, setMuted] = useState(() => sfx.isMuted());
   const [flippingCardId, setFlippingCardId] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [turnBanner, setTurnBanner] = useState<{
+    playerName: string;
+    turnNumber: number;
+    ap: number;
+  } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const turnBannerTimerRef = useRef<number | null>(null);
 
   // Card Inspector modal
   const [inspectCard, setInspectCard] = useState<{
@@ -141,20 +148,40 @@ export default function App() {
     return unsub;
   }, [onlineRoom?.roomCode, myPlayerId]);
 
-  // Turn notification sound when active player changes to a human
+  // Turn-Start Notification (Point #8): Prominent Banner + SFX + Browser Tab Title
   const prevTurnKeyRef = useRef<string>('');
   useEffect(() => {
-    if (!gameState || gameState.status !== 'playing') return;
+    if (!gameState || gameState.status !== 'playing') {
+      document.title = 'Problem Solver: Community Fix! — Digital Board Game (v1.0)';
+      return;
+    }
+    const cur = gameState.players[gameState.currentPlayerIdx];
+    const isMyTurn =
+      !cur.isBot && (gameState.mode === 'local' || cur.id === myPlayerId);
+
+    document.title = isMyTurn
+      ? `🔔 ถึงเทิร์นของคุณ! (${cur.name}) | Community Fix!`
+      : `รอเทิร์น ${cur.name} | Community Fix!`;
+
     const key = `${gameState.turnNumber}-${gameState.currentPlayerIdx}`;
-    if (prevTurnKeyRef.current && prevTurnKeyRef.current !== key) {
-      const cur = gameState.players[gameState.currentPlayerIdx];
-      if (!cur.isBot && (gameState.mode === 'local' || cur.id === myPlayerId)) {
+    if (prevTurnKeyRef.current !== key) {
+      prevTurnKeyRef.current = key;
+      if (isMyTurn) {
         sfx.turnNotify();
-        showToast(`🔔 ถึงเทิร์นของ ${cur.name} แล้ว!`);
+        setTurnBanner({
+          playerName: cur.name,
+          turnNumber: gameState.turnNumber,
+          ap: gameState.turn.ap,
+        });
+        if (turnBannerTimerRef.current) {
+          window.clearTimeout(turnBannerTimerRef.current);
+        }
+        turnBannerTimerRef.current = window.setTimeout(() => {
+          setTurnBanner(null);
+        }, 3200);
       }
     }
-    prevTurnKeyRef.current = key;
-  }, [gameState, myPlayerId, showToast]);
+  }, [gameState, myPlayerId]);
 
   // Smart AI Bot automatic step loop (in Online mode, only Host executes bot steps!)
   useEffect(() => {
@@ -379,6 +406,9 @@ export default function App() {
           runAction((s) => farmResource(s, res), 'token')
         }
         onSolve={handleSolveWithFlip}
+        onSwapProblem={(redId, mStar, mCardId) =>
+          runAction((s) => swapProblemCard(s, redId, mStar, mCardId), 'click')
+        }
         onTapGreen={(cid: number, opts?: TapCardOptions) =>
           runAction((s) => tapGreenCard(s, cid, opts), 'token')
         }
@@ -431,6 +461,24 @@ export default function App() {
   return (
     <>
       {content}
+      {turnBanner && (
+        <div
+          onClick={() => setTurnBanner(null)}
+          className="fixed inset-x-0 top-16 z-50 flex justify-center px-4 pointer-events-none"
+        >
+          <div className="pointer-events-auto cursor-pointer px-6 py-3.5 rounded-2xl bg-gradient-to-r from-sky-600 via-teal-600 to-emerald-600 text-white shadow-2xl border-2 border-white/40 flex items-center gap-3 animate-bounce">
+            <span className="text-2xl">🔔</span>
+            <div>
+              <div className="font-display font-extrabold text-base sm:text-lg leading-tight">
+                ถึงเทิร์นของคุณแล้ว! — {turnBanner.playerName}
+              </div>
+              <div className="text-xs text-sky-100 font-semibold">
+                รอบที่ {turnBanner.turnNumber} • คุณมี {turnBanner.ap} AP พร้อมใช้งาน (คลิกเพื่อปิด)
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       <CardInspectorModal
         cardId={inspectCard?.id ?? null}
         initialFace={inspectCard?.face ?? 'front'}
