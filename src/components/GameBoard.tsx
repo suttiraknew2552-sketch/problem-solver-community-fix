@@ -473,7 +473,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                       {meta.thName}
                     </span>
                     <span className="text-[10px] font-bold text-sky-700">
-                      {check.allowed ? '+ฟาร์ม' : 'ล็อก'}
+                      {check.allowed
+                        ? supplyQty === 0
+                          ? '🧲 ดึงจากเพื่อน'
+                          : '+ฟาร์ม'
+                        : 'ล็อก'}
                     </span>
                   </div>
                 </button>

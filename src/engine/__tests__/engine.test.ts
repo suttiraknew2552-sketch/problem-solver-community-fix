@@ -107,17 +107,30 @@ describe('Problem Solver: Community Fix! — Engine QA Suite (Bible Section 8)',
     expect(state.currentPlayerIdx).toBe(0);
   });
 
-  it('Patch v1.1: Max Hand Size (10 tokens) & Anti-Soft-Lock 3 AP Problem Card Swap', () => {
-    let state = fastForwardSetup(2);
+  it('Patch v1.2: Max Hand Size (20 tokens), Pull from Richest Player when Supply is 0 & 3 AP Problem Card Swap', () => {
+    let state = fastForwardSetup(3);
     const p0 = state.players[0];
-    p0.res = { water: 5, electric: 5, human: 0, material: 0, oil: 0, tech: 0, money: 0 };
-    expect(getHandCount(p0)).toBe(10);
+    p0.res = { water: 10, electric: 10, human: 0, material: 0, oil: 0, tech: 0, money: 0 };
+    expect(getHandCount(p0)).toBe(20);
 
-    // Hand full (10/10) -> cannot farm
+    // Hand full (20/20) -> cannot farm
     expect(canFarmResource(state, 0, 'human').allowed).toBe(false);
 
+    // Pull from richest other player when central supply is 0!
+    p0.res = { water: 0, electric: 0, human: 0, material: 0, oil: 0, tech: 0, money: 0 };
+    state.players[1].res.human = 2;
+    state.players[2].res.human = 5; // P3 is richest in human!
+    state.supply.human = 0;
+
+    expect(canFarmResource(state, 0, 'human').allowed).toBe(true);
+    state = farmResource(state, 'human');
+    expect(state.players[0].res.human).toBe(1);
+    expect(state.players[2].res.human).toBe(4); // pulled from P3 (richest)!
+    expect(state.players[1].res.human).toBe(2); // P2 untouched
+
     // Swap red card with central market for 3 AP
-    const oldRed = p0.redCards[0];
+    state.turn.ap = 3;
+    const oldRed = state.players[0].redCards[0];
     const marketCard = state.market[1][0];
     expect(canSwapProblemCard(state, 0, oldRed).allowed).toBe(true);
     state = swapProblemCard(state, oldRed, 1, marketCard);
@@ -127,7 +140,7 @@ describe('Problem Solver: Community Fix! — Engine QA Suite (Bible Section 8)',
     expect(state.market[1]).toContain(oldRed);
   });
 
-  it('QA 2: Finite Supply Limit (supply=0 blocks farming/gaining; solving returns resources immediately to supply)', () => {
+  it('QA 2: Supply Limit (when supply=0 and no other player holds resource -> blocked; solving returns resources immediately to supply)', () => {
     let state = fastForwardSetup(2);
     const p0 = state.players[0];
     p0.redCards = [1]; // cost: H1 M1 E1
@@ -140,9 +153,10 @@ describe('Problem Solver: Community Fix! — Engine QA Suite (Bible Section 8)',
       tech: 0,
       money: 0,
     };
+    state.players[1].res.water = 0;
     state.supply.water = 0;
 
-    // Cannot farm water when supply is 0
+    // Cannot farm water when supply is 0 and no other player holds water
     const farmCheck = canFarmResource(state, 0, 'water');
     expect(farmCheck.allowed).toBe(false);
 

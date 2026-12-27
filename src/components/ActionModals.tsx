@@ -8,6 +8,7 @@ import {
   RESOURCE_META,
 } from '../engine/cards';
 import {
+  canObtainResource,
   canTapGreenCard,
   getCentralExchangeBasicCost,
   getEconLv2BasicCost,
@@ -47,7 +48,9 @@ export const ExchangeModal: React.FC<{
   const [target, setTarget] = useState<AdvancedResourceKey>(() => {
     const id12 = hasActiveDebuff(player, 12);
     const valid = ADVANCED_RESOURCES.find(
-      (r) => state.supply[r] > 0 && !(r === 'money' && id12)
+      (r) =>
+        canObtainResource(state, state.currentPlayerIdx, r) &&
+        !(r === 'money' && id12)
     );
     return valid ?? 'oil';
   });
@@ -55,7 +58,9 @@ export const ExchangeModal: React.FC<{
   const selectedSum = BASIC_RESOURCES.reduce((s, r) => s + pay[r], 0);
   const id12Blocked = target === 'money' && hasActiveDebuff(player, 12);
   const canConfirm =
-    selectedSum === reqCount && state.supply[target] > 0 && !id12Blocked;
+    selectedSum === reqCount &&
+    canObtainResource(state, state.currentPlayerIdx, target) &&
+    !id12Blocked;
 
   const adjust = (r: BasicResourceKey, delta: number) => {
     setPay((prev) => {
@@ -162,9 +167,13 @@ export const ExchangeModal: React.FC<{
           <div className="grid grid-cols-3 gap-2">
             {ADVANCED_RESOURCES.map((r) => {
               const meta = RESOURCE_META[r];
+              const obtainable = canObtainResource(
+                state,
+                state.currentPlayerIdx,
+                r
+              );
               const blocked =
-                state.supply[r] <= 0 ||
-                (r === 'money' && hasActiveDebuff(player, 12));
+                !obtainable || (r === 'money' && hasActiveDebuff(player, 12));
               return (
                 <button
                   key={r}
@@ -184,7 +193,11 @@ export const ExchangeModal: React.FC<{
                     {meta.thName}
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    กองกลาง {state.supply[r]}
+                    {state.supply[r] > 0
+                      ? `กองกลาง ${state.supply[r]}`
+                      : obtainable
+                        ? '🧲 ดึงจากเพื่อน'
+                        : 'หมด (0)'}
                   </div>
                 </button>
               );
@@ -233,7 +246,7 @@ export const EconLv1Modal: React.FC<{
   const valid =
     give !== get &&
     player.res[give] > 0 &&
-    state.supply[get] > 0 &&
+    canObtainResource(state, state.currentPlayerIdx, get) &&
     !id23Blocked(get);
 
   return (
@@ -296,7 +309,9 @@ export const EconLv1Modal: React.FC<{
             {BASIC_RESOURCES.map((r) => {
               const meta = RESOURCE_META[r];
               const blocked =
-                r === give || state.supply[r] <= 0 || id23Blocked(r);
+                r === give ||
+                !canObtainResource(state, state.currentPlayerIdx, r) ||
+                id23Blocked(r);
               return (
                 <button
                   key={r}

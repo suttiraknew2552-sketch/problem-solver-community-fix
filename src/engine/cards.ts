@@ -25,7 +25,7 @@ export const ALL_RESOURCES: ResourceKey[] = [
   ...ADVANCED_RESOURCES,
 ];
 
-export const MAX_HAND_SIZE = 10;
+export const MAX_HAND_SIZE = 20;
 
 export const INITIAL_SUPPLY: Record<ResourceKey, number> = {
   water: 20,

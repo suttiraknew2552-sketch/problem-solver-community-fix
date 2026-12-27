@@ -576,6 +576,38 @@ export function getHandCount(player: PlayerState): number {
   return ALL_RESOURCES.reduce((sum, r) => sum + (player.res[r] ?? 0), 0);
 }
 
+/**
+ * Patch v1.2 (Anti-Soft-Lock): Find the other player holding the most of `res`
+ * so when central supply is 0, tokens can be pulled from the richest holder.
+ */
+export function findRichestOtherPlayer(
+  state: GameState,
+  excludePlayerIdx: number,
+  res: ResourceKey
+): number {
+  let bestIdx = -1;
+  let bestAmt = 0;
+  for (let i = 0; i < state.players.length; i++) {
+    if (i === excludePlayerIdx) continue;
+    const amt = state.players[i].res[res] ?? 0;
+    if (amt > bestAmt) {
+      bestAmt = amt;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+export function canObtainResource(
+  state: GameState,
+  playerIdx: number,
+  res: ResourceKey
+): boolean {
+  return (
+    state.supply[res] > 0 || findRichestOtherPlayer(state, playerIdx, res) !== -1
+  );
+}
+
 function grantResource(
   state: GameState,
   playerIdx: number,
@@ -604,17 +636,41 @@ function grantResource(
     }
   }
 
-  // Patch v1.1: Maximum Hand Size = 10 tokens
+  // Patch v1.2: Maximum Hand Size = 20 tokens
   const handSpace = Math.max(0, MAX_HAND_SIZE - getHandCount(player));
-  const actual = Math.min(amount, state.supply[res], handSpace);
-  if (actual > 0) {
-    state.supply[res] -= actual;
-    player.res[res] += actual;
-    if (!state.turn.receivedResTypes.includes(res)) {
-      state.turn.receivedResTypes.push(res);
-    }
+  let remaining = Math.min(amount, handSpace);
+  if (remaining <= 0) return 0;
+
+  let totalGained = 0;
+
+  // 1. Take from central supply first
+  const fromSupply = Math.min(remaining, state.supply[res]);
+  if (fromSupply > 0) {
+    state.supply[res] -= fromSupply;
+    player.res[res] += fromSupply;
+    totalGained += fromSupply;
+    remaining -= fromSupply;
   }
-  return actual;
+
+  // 2. Patch v1.2: If central supply is 0, pull remaining from the player holding the most of `res`
+  while (remaining > 0) {
+    const richestIdx = findRichestOtherPlayer(state, playerIdx, res);
+    if (richestIdx === -1) break;
+    const victim = state.players[richestIdx];
+    victim.res[res] -= 1;
+    player.res[res] += 1;
+    totalGained += 1;
+    remaining -= 1;
+    addLog(
+      state,
+      `🧲 กองกลาง ${RESOURCE_META[res].icon} หมด! ${player.name} ดึง ${RESOURCE_META[res].icon} x1 จาก ${victim.name} (ผู้ถือมากที่สุด)`
+    );
+  }
+
+  if (totalGained > 0 && !state.turn.receivedResTypes.includes(res)) {
+    state.turn.receivedResTypes.push(res);
+  }
+  return totalGained;
 }
 
 function returnToSupply(
@@ -834,10 +890,10 @@ export function canFarmResource(
   if (state.turn.ap < 1) {
     return { allowed: false, reason: 'AP ไม่พอ (ต้องใช้ 1 AP)' };
   }
-  if (state.supply[res] <= 0) {
+  if (!canObtainResource(state, playerIdx, res)) {
     return {
       allowed: false,
-      reason: `กองกลาง ${RESOURCE_META[res].icon} ${RESOURCE_META[res].thName} เหลือ 0`,
+      reason: `กองกลาง ${RESOURCE_META[res].icon} ${RESOURCE_META[res].thName} เหลือ 0 และไม่มีผู้เล่นอื่นถืออยู่`,
     };
   }
 
@@ -1503,10 +1559,10 @@ export function canCentralExchange(
   if (state.turn.ap < 1) {
     return { allowed: false, reason: 'AP ไม่พอ (ต้องใช้ 1 AP)' };
   }
-  if (state.supply[targetAdv] <= 0) {
+  if (!canObtainResource(state, playerIdx, targetAdv)) {
     return {
       allowed: false,
-      reason: `กองกลาง ${RESOURCE_META[targetAdv].icon} เหลือ 0`,
+      reason: `กองกลาง ${RESOURCE_META[targetAdv].icon} เหลือ 0 และไม่มีผู้เล่นอื่นถืออยู่`,
     };
   }
 
@@ -1652,8 +1708,8 @@ export function canUseEconLv1(
   if (player.res[giveRes] < 1) {
     return { allowed: false, reason: `ไม่มี ${RESOURCE_META[giveRes].thName} ในมือ` };
   }
-  if (state.supply[getRes] < 1) {
-    return { allowed: false, reason: `กองกลาง ${RESOURCE_META[getRes].thName} เหลือ 0` };
+  if (!canObtainResource(state, playerIdx, getRes)) {
+    return { allowed: false, reason: `กองกลาง ${RESOURCE_META[getRes].thName} เหลือ 0 และไม่มีผู้เล่นอื่นถืออยู่` };
   }
   if (hasActiveDebuff(player, 23)) {
     if (getRes === 'water' && state.turn.receivedResTypes.includes('human')) {
@@ -1707,8 +1763,8 @@ export function canUseEconLv2(
   if (state.turn.usedEconLv2) {
     return { allowed: false, reason: 'ใช้สกิลการค้า Lv.2 ไปแล้วในเทิร์นนี้' };
   }
-  if (state.supply[targetAdv] < 1) {
-    return { allowed: false, reason: `กองกลาง ${RESOURCE_META[targetAdv].thName} เหลือ 0` };
+  if (!canObtainResource(state, playerIdx, targetAdv)) {
+    return { allowed: false, reason: `กองกลาง ${RESOURCE_META[targetAdv].thName} เหลือ 0 และไม่มีผู้เล่นอื่นถืออยู่` };
   }
   if (targetAdv === 'money' && hasActiveDebuff(player, 12)) {
     return { allowed: false, reason: 'ติดดีบัฟ ID 12: ห้ามรับ 💰 จากทุกแหล่ง' };
